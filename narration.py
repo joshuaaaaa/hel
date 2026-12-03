@@ -27,6 +27,12 @@ LINES = [
     "Hotovo. Elektrárna vyrábí.",
     "Naše realizace v Jihomoravském kraji.",
     "Vlastní elektřina ze slunce. Spokojení zákazníci po celé jižní Moravě.",
+    "A na závěr náš výrobek SolarEye. Chytrý dotykový displej k vaší fotovoltaice.",
+    "Výroba, spotřeba, baterie i tok energie, přehledně a v reálném čase.",
+    "Spotové ceny elektřiny po hodinách, i nejlevnější hodiny na dnešek a zítřek.",
+    "Ovládání střídače přímo z displeje. Přetoky do sítě, režimy i profily.",
+    "Úspory uvidíte v korunách, den po dni i za celý měsíc.",
+    "A SolarEye mini. Malá krabička, která zapne bojler, když je elektřina nejlevnější.",
     "Helektros. Fotovoltaika na klíč. Poradna: sedm sedm pět, osm šest dva, osm sedm dva. "
     "Helektros tečka cé zet.",
 ]

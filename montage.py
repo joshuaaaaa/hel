@@ -82,6 +82,35 @@ def fit(path, scale=1.08):
     return bg
 
 
+def device(screen, bg="solareye/desk.webp", scale=1.18):
+    """7\" displej SolarEye: skutečný snímek obrazovky v rámečku na rozmazaném pozadí."""
+    tw, th = int(W * scale), int(H * scale)
+    base = cover(A(bg), scale).filter(ImageFilter.GaussianBlur(26))
+    base = Image.blend(base, Image.new("RGB", base.size, (8, 10, 16)), 0.45).convert("RGBA")
+    scr = Image.open(A(screen)).convert("RGB")
+    sw = int(tw * 0.50)
+    sh = round(sw * scr.height / scr.width)
+    scr = scr.resize((sw, sh), Image.LANCZOS)
+    bez = int(sw * 0.035)
+    bw, bh = sw + 2 * bez, sh + 2 * bez
+    x, y = (tw - bw) // 2, int(th * 0.40 - bh / 2)
+    sh_l = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    ImageDraw.Draw(sh_l).rounded_rectangle((x + 10, y + 40, x + bw + 10, y + bh + 50), radius=40, fill=(0, 0, 0, 190))
+    base.alpha_composite(sh_l.filter(ImageFilter.GaussianBlur(40)))
+    d = ImageDraw.Draw(base)
+    # stojánek
+    d.polygon([(x + bw * 0.30, y + bh - 10), (x + bw * 0.70, y + bh - 10),
+               (x + bw * 0.76, y + bh + 46), (x + bw * 0.24, y + bh + 46)], fill=(22, 24, 28))
+    d.rounded_rectangle((x, y, x + bw, y + bh), radius=34, fill=(14, 15, 18), outline=(60, 63, 70), width=3)
+    base.paste(scr, (x + bez, y + bez))
+    # jemný odlesk skla
+    gl = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(gl)
+    gd.polygon([(0, 0), (int(sw * 0.45), 0), (int(sw * 0.25), sh), (0, sh)], fill=(255, 255, 255, 14))
+    base.alpha_composite(gl, (x + bez, y + bez))
+    return base.convert("RGB")
+
+
 def two_up(p1, p2, scale=1.08):
     tw, th = int(W * scale), int(H * scale)
     bg = cover(p1, scale).filter(ImageFilter.GaussianBlur(40))
@@ -121,6 +150,19 @@ SHOTS = [
      "Naše realizace v Jihomoravském kraji", None, (1.07, 0.5, 0.5), (1.0, 0.5, 0.5)),
     (lambda: cover(A("ladik-s-malym-1.jpg")), 5.2,
      "Vlastní elektřina ze slunce", "Spokojení zákazníci po celé jižní Moravě", (1.0, 0.5, 0.5), (1.15, 0.58, 0.42)),
+    (lambda: device("solareye/page_1.webp"), 4.6,
+     "SolarEye – chytrý displej k FVE", "7\" dotykový displej · 13 stránek · bez povinného předplatného",
+     (1.0, 0.5, 0.5), (1.07, 0.5, 0.48)),
+    (lambda: device("solareye/page_2.webp"), 4.4,
+     "Tok energie v reálném čase", "Výroba, spotřeba, baterie a síť", (1.0, 0.5, 0.5), (1.07, 0.5, 0.48)),
+    (lambda: device("solareye/page_4.webp"), 4.4,
+     "Spotové ceny elektřiny", "Dnes i zítra, po hodinách nebo 15 minutách", (1.0, 0.5, 0.5), (1.07, 0.5, 0.48)),
+    (lambda: device("solareye/page_7.webp"), 4.4,
+     "Ovládání střídače z displeje", "Přetoky do sítě, režimy a profily měniče", (1.0, 0.5, 0.5), (1.07, 0.5, 0.48)),
+    (lambda: device("solareye/page_5.webp"), 4.4,
+     "Úspory v korunách", "Soběstačnost, bilance a ušetřeno za měsíc", (1.0, 0.5, 0.5), (1.07, 0.5, 0.48)),
+    (lambda: cover(A("solareye/desk.webp")), 4.6,
+     "SolarEye mini", "Bojler podle spotových cen · monitoring FVE v mobilu", (1.0, 0.55, 0.5), (1.15, 0.6, 0.5)),
     ("OUTRO", 6.5, None, None, None, None),
 ]
 
@@ -130,6 +172,7 @@ _nd = os.path.join(HERE, "narration", "durations.json")
 if os.path.exists(_nd):
     import json
     _d = json.load(open(_nd))
+    _d = _d + [0.0] * (len(SHOTS) - len(_d))      # chybějící nahrávky = výchozí délka záběru
     SHOTS = [(s[0], max(s[1], VOICE_DELAY[i] + _d[i] + XF + (1.6 if i == len(SHOTS) - 1 else 0.35)), *s[2:])
              for i, s in enumerate(SHOTS)]
 
