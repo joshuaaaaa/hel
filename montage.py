@@ -124,6 +124,15 @@ SHOTS = [
     ("OUTRO", 6.5, None, None, None, None),
 ]
 
+# délky záběrů podle mluveného slova (narration/durations.json z narration.py)
+VOICE_DELAY = [0.9] + [0.45] * (len(SHOTS) - 2) + [0.9]
+_nd = os.path.join(HERE, "narration", "durations.json")
+if os.path.exists(_nd):
+    import json
+    _d = json.load(open(_nd))
+    SHOTS = [(s[0], max(s[1], VOICE_DELAY[i] + _d[i] + XF + (1.6 if i == len(SHOTS) - 1 else 0.35)), *s[2:])
+             for i, s in enumerate(SHOTS)]
+
 
 def kenburns(src, p, kb0, kb1):
     z0, x0, y0 = kb0
