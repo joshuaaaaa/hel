@@ -137,7 +137,7 @@ if os.path.exists(_nd):
 def kenburns(src, p, kb0, kb1):
     z0, x0, y0 = kb0
     z1, x1, y1 = kb1
-    e = ease(p) * 0.6 + p * 0.4
+    e = p                # konstantní rychlost = plynulý pohyb bez zpomalování
     z = z0 + (z1 - z0) * e
     cx = x0 + (x1 - x0) * e
     cy = y0 + (y1 - y0) * e
@@ -149,7 +149,7 @@ def kenburns(src, p, kb0, kb1):
     left = max(0, min(sw - vw, left))
     top = max(0, min(sh - vh, top))
     sx = vw / W
-    return src.transform((W, H), Image.AFFINE, (sx, 0, left, 0, sx, top), resample=Image.BILINEAR)
+    return src.transform((W, H), Image.AFFINE, (sx, 0, left, 0, sx, top), resample=Image.BICUBIC)
 
 
 def caption(frame, t, dur, title, sub, top=False):
@@ -203,15 +203,26 @@ BG_OUTRO = None
 def title_card(t, dur, outro):
     global BG_INTRO, BG_OUTRO
     if outro:
+        # pozadí závěru: pomalá prolínačka tří fotek, aby obraz nestál
         if BG_OUTRO is None:
-            BG_OUTRO = cover(A("lidi.jpg"), 1.1).filter(ImageFilter.GaussianBlur(14))
-        bg = BG_OUTRO
+            BG_OUTRO = [cover(A(f), 1.18).filter(ImageFilter.GaussianBlur(3))
+                        for f in ("lidi.jpg", "petan-s-vrtackou-a-panelem.jpg", "WEB-uvod.jpg")]
+        seg = dur / 3
+        k = min(2, int(t / seg))
+        kb = [((1.0, 0.5, 0.5), (1.15, 0.5, 0.45)), ((1.15, 0.45, 0.5), (1.0, 0.55, 0.5)),
+              ((1.0, 0.4, 0.5), (1.15, 0.6, 0.5))]
+        def bgf(j):
+            pj = (t - j * seg + XF) / (seg + XF)
+            return kenburns(BG_OUTRO[j], max(0, min(1, pj)), *kb[j])
+        fr = bgf(k)
+        if k > 0 and t - k * seg < XF:
+            fr = Image.blend(bgf(k - 1), fr, ease((t - k * seg) / XF))
+        fr = fr.convert("RGBA")
     else:
         if BG_INTRO is None:
-            BG_INTRO = cover(A("WEB-uvod.jpg"), 1.1)
-        bg = BG_INTRO
-    fr = kenburns(bg, t / dur, (1.0, 0.5, 0.5), (1.08, 0.5, 0.5)).convert("RGBA")
-    dark = 150 if not outro else 200
+            BG_INTRO = cover(A("WEB-uvod.jpg"), 1.18)
+        fr = kenburns(BG_INTRO, t / dur, (1.0, 0.4, 0.5), (1.18, 0.55, 0.45)).convert("RGBA")
+    dark = 150 if not outro else 175
     tint = Image.new("RGBA", (W, H), (20, 8, 10, dark))
     fr = Image.alpha_composite(fr, tint)
     d = ImageDraw.Draw(fr)
