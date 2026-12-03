@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 HERE = os.path.dirname(os.path.abspath(__file__))
 A = lambda f: os.path.join(HERE, "assets", f)
 
-W, H, FPS = 1920, 1080, 30
+W, H, FPS = 1920, 1080, 60          # 60 fps = plynulý pohyb i na mobilu
 XF = 0.7                                  # délka prolínačky (s)
 RED = (204, 22, 32)
 FB = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
@@ -295,18 +295,25 @@ def frame_at(T):
     return fr.convert("RGB")
 
 
+def _frame_bytes(k):
+    return frame_at(k / FPS).tobytes()
+
+
 def main():
     n = int(TOTAL * FPS)
     ff = subprocess.Popen(
         ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
          "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
-         "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p",
+         "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-profile:v", "high", "-level", "4.2",
+         "-maxrate", "9M", "-bufsize", "18M", "-g", "120", "-pix_fmt", "yuv420p",
          "-movflags", "+faststart", os.path.join(HERE, OUT)],
         stdin=subprocess.PIPE)
-    for k in range(n):
-        ff.stdin.write(frame_at(k / FPS).tobytes())
-        if k % 150 == 0:
-            print(f"{k}/{n}", flush=True)
+    from multiprocessing import Pool
+    with Pool(max(1, (os.cpu_count() or 2) - 1)) as pool:      # snímky se počítají paralelně
+        for k, buf in enumerate(pool.imap(_frame_bytes, range(n), chunksize=8)):
+            ff.stdin.write(buf)
+            if k % 300 == 0:
+                print(f"{k}/{n}", flush=True)
     ff.stdin.close()
     ff.wait()
     print("hotovo:", OUT, f"{TOTAL:.1f}s")

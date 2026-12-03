@@ -27,7 +27,7 @@ from narration import LINES, OUTDIR
 CFG = "hf://vvolhejn/pocket-tts-czech/czech.yaml@7c1fbd0acba765617749dd17f3dbddc2be791cc7"
 TMP = os.path.join(OUTDIR, "_tmp")
 CANDIDATES = 8
-GAP = 0.22                         # pauza mezi větami (s)
+GAP = 0.30                         # pauza mezi větami (s)
 
 BOOTSTRAP = ("Dobrý den, vítejte. Na střeše řada panelů vyrábí čistou energii. "
              "Přijedeme, připravíme a zapojíme střídač. Řekněte nám, co potřebujete. "
@@ -50,12 +50,40 @@ def sentences(text):
     return [p for p in parts if p]
 
 
-def trim(a, sr, thr=0.012):
-    idx = np.nonzero(np.abs(a) > thr * np.max(np.abs(a)) * 3)[0]
-    if len(idx) == 0:
+def trim(a, sr):
+    """Ořízne ticho, ale konec nechá doznít (žádné useknuté hlásky) a jemně ho stáhne."""
+    peak = np.max(np.abs(a)) + 1e-9
+    head = np.nonzero(np.abs(a) > 0.03 * peak)[0]
+    tail = np.nonzero(np.abs(a) > 0.004 * peak)[0]
+    if len(head) == 0:
         return a
-    pad = int(0.04 * sr)
-    return a[max(0, idx[0] - pad): idx[-1] + pad]
+    a = a[max(0, head[0] - int(0.04 * sr)): min(len(a), tail[-1] + int(0.30 * sr))].copy()
+    f = min(len(a), int(0.15 * sr))
+    a[-f:] *= np.linspace(1, 0, f) ** 2
+    return a
+
+
+def room(a, sr):
+    """Lehký prostor (krátký dozvuk) a hloubkový filtr – hlas zní méně „suše“ a strojově."""
+    rng = np.random.default_rng(3)
+    n = int(0.45 * sr)
+    t = np.arange(n) / sr
+    ir = rng.normal(0, 1, n) * np.exp(-t * 11)
+    ir[: int(0.012 * sr)] = 0
+    ir /= np.sqrt(np.sum(ir ** 2))
+    pad = np.concatenate([a, np.zeros(int(0.35 * sr))])
+    size = 1 << int(np.ceil(np.log2(len(pad) + n)))
+    wet = np.fft.irfft(np.fft.rfft(pad, size) * np.fft.rfft(ir, size), size)[: len(pad)]
+    out = pad + 0.10 * wet
+    # horní propust ~80 Hz (odstraní dunění)
+    k = np.exp(-2 * np.pi * 80 / sr)
+    y = np.empty_like(out)
+    prev_x = prev_y = 0.0
+    for i, x in enumerate(out):
+        prev_y = k * (prev_y + x - prev_x)
+        prev_x = x
+        y[i] = prev_y
+    return y
 
 
 def save(path, a, sr):
@@ -72,7 +100,7 @@ def main(lili_model):
     from pocket_tts import TTSModel
 
     os.makedirs(TMP, exist_ok=True)
-    tts = TTSModel.load_model(config=CFG, temp=0.3)
+    tts = TTSModel.load_model(config=CFG, temp=0.45)
     sr = tts.sample_rate
     asr = WhisperModel("small", device="cpu", compute_type="int8")
 
@@ -87,7 +115,7 @@ def main(lili_model):
         best = None
         for k in range(CANDIDATES):
             torch.manual_seed(1000 + k)
-            a = trim(tts.generate_audio(state, sentence).numpy(), sr)
+            a = trim(tts.generate_audio(state, sentence, max_tokens=120, frames_after_eos=6).numpy(), sr)
             sc = score(sentence, hear(a))
             if best is None or sc > best[0]:
                 best = (sc, a)
@@ -101,24 +129,40 @@ def main(lili_model):
                    input="Dobrý deň. Vitajte pri našej prezentácii. Slnečná energia je čistá, "
                          "lacná a dostupná pre každú domácnosť. Ďakujeme, že ste si našli čas.".encode(),
                    check=True, capture_output=True)
-    state = tts.get_state_for_audio_prompt(ref_sk)
-    for rnd in range(2):                     # dvě kola: přízvuk se postupně počeští
+    ref_keep = os.path.join(OUTDIR, "vzorek_hlasu_zena.wav")
+    if os.path.exists(ref_keep):
+        state = tts.get_state_for_audio_prompt(ref_keep)
+    else:
+        state = tts.get_state_for_audio_prompt(ref_sk)
+    for rnd in range(0 if os.path.exists(ref_keep) else 2):                     # dvě kola: přízvuk se postupně počeští
         parts = []
         for s in sentences(BOOTSTRAP):
             parts += [say(state, s)[1], np.zeros(int(GAP * sr))]
         ref_cs = os.path.join(TMP, f"ref_cs{rnd}.wav")
         save(ref_cs, np.concatenate(parts), sr)
         state = tts.get_state_for_audio_prompt(ref_cs)
+        if rnd == 1:
+            os.replace(ref_cs, ref_keep)
+            state = tts.get_state_for_audio_prompt(ref_keep)
 
     # 2) jednotlivé řádky
     durs = []
     for i, line in enumerate(LINES):
-        parts, scores = [], []
-        for s in sentences(line):
-            sc, a = say(state, s)
-            scores.append(sc)
-            parts += [a, np.zeros(int(GAP * sr))]
-        a = np.concatenate(parts[:-1])
+        # celý řádek najednou (věty spojené čárkou) = plynulejší intonace
+        whole = re.sub(r"[.:](?=\s)", ",", line.strip())
+        sc, a = say(state, whole)
+        scores = [sc]
+        if sc < 0.9 and len(sentences(line)) > 1:     # záloha: věta po větě
+            parts, scores = [], []
+            for s in sentences(line):
+                sc2, a2 = say(state, s)
+                scores.append(sc2)
+                parts += [a2, np.zeros(int(GAP * sr))]
+            if min(scores) > sc:
+                a = np.concatenate(parts[:-1])
+            else:
+                scores = [sc]
+        a = room(a, sr)
         path = os.path.join(OUTDIR, f"{i:02d}.wav")
         save(path, a, sr)
         durs.append(round(len(a) / sr, 3))
