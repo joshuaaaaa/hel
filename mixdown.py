@@ -52,6 +52,25 @@ for i, start in enumerate(M.STARTS):
     voice[k:k + len(clip)] += clip
 voice *= 0.5 / max(1e-9, np.max(np.abs(voice)))
 
+# úprava hlasu (ffmpeg): pryč dunění a ostré „robotické“ výšky, teplejší barva, sykavky, vyrovnaná dynamika
+VOICE_FX = ",".join([
+    "highpass=f=85",                                   # dunění / ruch
+    "equalizer=f=220:t=q:w=1.0:g=2.5",                 # teplo a plnost
+    "equalizer=f=3200:t=q:w=1.4:g=-3.5",               # ostrý, plechový pás
+    "equalizer=f=6500:t=q:w=2.0:g=-3",                 # kovové / syntetické artefakty
+    "deesser=i=0.5:m=0.5:f=0.5",                       # sykavky
+    "lowpass=f=10500",                                 # nejvyšší syntetické šumy
+    "acompressor=threshold=-20dB:ratio=3:attack=8:release=120:makeup=2",
+    "alimiter=limit=0.89:attack=3:release=60",         # špičky
+])
+_vin, _vout = os.path.join(TMP, "voice.wav"), os.path.join(TMP, "voice_fx.wav")
+write_wav(_vin, np.stack([voice, voice]))
+subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", _vin, "-af", VOICE_FX,
+                "-ar", str(SR), _vout], check=True)
+voice = read_wav(_vout)[:n]
+voice = np.pad(voice, (0, n - len(voice)))
+voice *= 0.5 / max(1e-9, np.max(np.abs(voice)))
+
 # obálka hlasu pro ztlumení hudby
 win = int(0.03 * SR)
 env = np.sqrt(np.convolve(voice ** 2, np.ones(win) / win, mode="same"))
@@ -80,7 +99,8 @@ write_wav(mix_wav, mix)
 out = os.path.join(TMP, "out.mp4")
 subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", VIDEO, "-i", mix_wav,
                 "-map", "0:v", "-map", "1:a", "-c:v", "copy",
-                "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", "48000", "-c:a", "aac", "-b:a", "192k",
+                "-af", "acompressor=threshold=-16dB:ratio=2:attack=20:release=250,"
+                "loudnorm=I=-16:TP=-1.5:LRA=9,alimiter=limit=0.84:attack=2:release=50", "-ar", "48000", "-c:a", "aac", "-b:a", "192k",
                 "-shortest", "-movflags", "+faststart", out], check=True)
 os.replace(out, VIDEO)
 for f in os.listdir(TMP):
