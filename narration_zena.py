@@ -146,27 +146,33 @@ def main(lili_model):
             state = tts.get_state_for_audio_prompt(ref_keep)
 
     # 2) jednotlivé řádky
-    durs = []
+    only = {int(x) for x in os.environ.get("ONLY", "").split(",") if x.strip()}
+    dfile = os.path.join(OUTDIR, "durations.json")
+    durs = json.load(open(dfile)) if only and os.path.exists(dfile) else []
+    durs += [0.0] * (len(LINES) - len(durs))
     for i, line in enumerate(LINES):
+        if only and i not in only:
+            continue
         # celý řádek najednou (věty spojené čárkou) = plynulejší intonace
         whole = re.sub(r"[.:](?=\s)", ",", line.strip())
-        sc, a = say(state, whole)
+        digits_like = "sedm" in line or "tečka" in line      # čísla/adresa: raději po větách
+        sc, a = (0.0, None) if digits_like else say(state, whole)
         scores = [sc]
-        if sc < 0.9 and len(sentences(line)) > 1:     # záloha: věta po větě
+        if (sc < 0.9 or a is None) and len(sentences(line)) > 1:     # záloha: věta po větě
             parts, scores = [], []
             for s in sentences(line):
                 sc2, a2 = say(state, s)
                 scores.append(sc2)
                 parts += [a2, np.zeros(int(GAP * sr))]
-            if min(scores) > sc:
+            if a is None or min(scores) > sc:
                 a = np.concatenate(parts[:-1])
             else:
                 scores = [sc]
         a = room(a, sr)
         path = os.path.join(OUTDIR, f"{i:02d}.wav")
         save(path, a, sr)
-        durs.append(round(len(a) / sr, 3))
-        print(f"{i:02d} {durs[-1]:5.2f}s  shoda {min(scores):.2f}  {line}", flush=True)
+        durs[i] = round(len(a) / sr, 3)
+        print(f"{i:02d} {durs[i]:5.2f}s  shoda {min(scores):.2f}  {line}", flush=True)
     with open(os.path.join(OUTDIR, "durations.json"), "w") as f:
         json.dump(durs, f)
     for f in os.listdir(TMP):
